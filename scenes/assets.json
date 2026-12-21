@@ -1,0 +1,18 @@
+{
+  "apt.glb": {
+    "url": "https://huggingface.co/datasets/ai-habitat/habitat_test_scenes/resolve/main/apartment_1.glb",
+    "sha256": "c0b1314d1b948170e4110d1cf1a001c54ef02788092d49586ad73591b871785e"
+  },
+  "apt.navmesh": {
+    "url": "https://huggingface.co/datasets/ai-habitat/habitat_test_scenes/resolve/main/apartment_1.navmesh",
+    "sha256": "3694bf3909ca9668e0506b07e20d932c8243adb2654dffb4f27f8fa8bd9b3c4b"
+  },
+  "cad.glb": {
+    "url": "https://huggingface.co/datasets/ai-habitat/ReplicaCAD_baked_lighting/resolve/main/stages/Baked_sc0_staging_00.glb",
+    "sha256": "4571994a79be234ce809d85765e02232d30ddd09a29f0a7b1aae65db5444fd53"
+  },
+  "cad.navmesh": {
+    "url": "https://huggingface.co/datasets/ai-habitat/ReplicaCAD_baked_lighting/resolve/main/navmeshes/Baked_sc0_staging_00.navmesh",
+    "sha256": "a4a1a51e6ed3ac87ea00a502dd385480e74228a104f1f35f2b2b9d0be1a3a1dd"
+  }
+}

@@ -1,0 +1,11 @@
+numpy==1.26.4
+numpy-quaternion==2023.0.4
+numba==0.60.0
+scipy==1.13.1
+pillow==10.4.0
+matplotlib==3.9.4
+imageio==2.37.2
+imageio-ffmpeg==0.6.0
+attrs>=19.1
+GitPython>=3.1
+tqdm
