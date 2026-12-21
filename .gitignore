@@ -27,3 +27,6 @@
 /scenes/*
 !/scenes/cad.stage_config.json
 !/scenes/assets.json
+!/data/
+/data/*
+!/data/default.pbr_config.json

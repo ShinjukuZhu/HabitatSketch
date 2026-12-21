@@ -1,3 +1,4 @@
 #!/bin/bash
 cd "$(dirname "$0")"
+if [ ! -s data/default.pbr_config.json ]; then echo "Missing data/default.pbr_config.json. Restore the tracked file before starting Habitat." >&2; exit 1; fi
 DYLD_INSERT_LIBRARIES="$PWD/offline.dylib" exec py/bin/python -u "$@"
