@@ -5,17 +5,17 @@ from urllib.error import HTTPError
 
 PROMPT = """只操作当前 Habitat Sketch 任务。从第一视角 RGB 和已有草图判断相对位置。
 每次只执行一个导航或绘图动作，再看新画面。把出发时的正前方画成上方。
-优先记下看见的墙、门、显著物体与通路。坐标是草图网格，左上角为原点，
+优先记下看见的墙、门、显著物体与通路。坐标是白纸上的相对位置，左上角为原点，
 向右 0 到 800，向下 0 到 520，不代表米。推断内容标待确认，未看到不等于消失。
 同一实体位置改变时按原 ID 更新，不重复创建。受阻时换方向。到达目标后停止。
 不访问其他页面或文件，不清空、不重置。"""
 ALLOWED=('turn_left','turn_right','move_forward','stop','add','edit','delete')
-SCHEMA={'a':ALLOWED,'mark.kind':['墙','门','路径','房间','地标','物体','自身'],
-        'add':{'a':'add','mark':{'kind':'墙','x':200,'y':160,'u':500,'v':160,'uncertain':False}},
-        'point':{'a':'add','mark':{'kind':'物体','x':400,'y':240,'label':'名称','uncertain':True}},
+SCHEMA={'a':ALLOWED,'mark.kind':['画笔','文字'],
+        'add':{'a':'add','mark':{'kind':'画笔','points':[[200,160],[220,168],[245,177]],'width':4}},
+        'point':{'a':'add','mark':{'kind':'文字','x':400,'y':240,'label':'名称','uncertain':True}},
         'edit':{'a':'edit','id':'existing id','mark':{'x':420,'y':200}},
         'delete':{'a':'delete','id':'existing id'},
-        'motion':'move_forward 0.25 m, turn_left/right 15 degrees. u,v are endpoints for 墙/门/路径 only.'}
+        'motion':'move_forward 0.25 m, turn_left/right 15 degrees. Use points for strokes, x,y for text.'}
 
 def run(decide,scene='cad',budget=24):
     if not 1<=budget<=100: raise ValueError('budget')

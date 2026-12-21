@@ -1,67 +1,86 @@
 
 const $=id=>document.getElementById(id), canvas=$('map'), c=canvas.getContext('2d')
-const colors={选择:'#405164',墙:'#243951',门:'#009482',路径:'#3375d6',房间:'#7350ae',地标:'#096bcc',物体:'#c46315',自身:'#ce416b'}
-const tools={},line=m=>['墙','门','路径'].includes(m.kind)
-let anchor=null,zoom=1,ox=0,oy=0,online=false,locked=true
+const toolNames=['画笔','文字','选择','橡皮']
+let color='#19212c'
+const colors={文字:'#19212c',画笔:'#19212c',选择:'#405164',墙:'#243951',门:'#009482',路径:'#3375d6',房间:'#7350ae',地标:'#096bcc',物体:'#c46315',自身:'#ce416b',橡皮:'#91424b'}
+const tools={},line=m=>['画笔','墙','门','路径'].includes(m.kind)
+let zoom=1,ox=0,oy=0,online=false,locked=true
 const say=t=>$('feedback').textContent=t
-let s,mode='墙',drag,selected,busy=false,loading=false,queue=[],hover
+let s,mode='画笔',drag,selected,busy=false,loading=false,queue=[],hover
 const current=()=>s?.marks.find(m=>m.id===selected)
 function draw(ms=s?.marks||[]){
  c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,800,520)
- c.fillStyle='#f8fbff';c.fillRect(0,0,800,520)
+ c.fillStyle='#fff';c.fillRect(0,0,800,520)
  c.scale(zoom,zoom);c.translate(-ox,-oy)
- c.fillStyle='#bfcee0'
- for(let x=20;x<800;x+=20)for(let y=20;y<520;y+=20)c.fillRect(x-1,y-1,x%100||y%100?2:3,2)
- c.font='16px system-ui';c.fillStyle='#7189a4'
- for(let n=100;n<800;n+=100)c.fillText(n,n-13,16)
- for(let n=100;n<520;n+=100)c.fillText(n,5,n+5)
- c.lineCap='round'
+ c.lineCap='round';c.lineJoin='round'
+ function ink(pts,w,col){
+  if(pts.length===1){dot(...pts[0],w/2,col);return}
+  c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(...pts[0])
+  for(let i=1;i<pts.length;i++)c.lineTo(...pts[i])
+  c.stroke()
+ }
  function segment(x,y,u,v,w,col){
   c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()
  }
  function dot(x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
  for(const m of [...ms].sort((a,b)=>Number(line(b))-Number(line(a)))){
-  let {x,y,u,v,kind:k,label}=m,col=colors[k],sel=m.id&&m.id===selected
+  let {x,y,u,v,kind:k,label}=m,col=m.color||colors[k],sel=m.id&&m.id===selected
   c.save()
-  if(sel)line(m)?segment(x,y,u,v,19,'#a3d1ff'):dot(x,y,19,'#baddff')
-  if(m.uncertain)c.globalAlpha=.75
+  if(m.uncertain)c.globalAlpha=.72
   if(line(m)){
-   if(k==='门')segment(x,y,u,v,13,'#f8fbff')
-   c.setLineDash(m.uncertain?[6,8]:k==='路径'?[12,9]:[])
-   segment(x,y,u,v,k==='墙'?8:5,col);c.setLineDash([])
-   if(k==='路径'){let t=Math.atan2(v-y,u-x);for(let a of [t-.52,t+.52])segment(u,v,u-15*Math.cos(a),v-15*Math.sin(a),4,col)}
-   if(k==='门'||sel){dot(x,y,6,col);dot(u,v,6,col)}
-   x=(x+u)/2;y=(y+v)/2-22
-  }else{dot(x,y,12,'white');dot(x,y,9,col);if(k==='地标'||k==='自身')dot(x,y,4,'white')}
+   const pts=m.points||[[x,y],[u,v]],w=m.width||5
+   if(sel)ink(pts,w+10,'#b5d2ff')
+   c.setLineDash(m.uncertain?[6,8]:[])
+   ink(pts,w,col);c.setLineDash([])
+   if(k==='路径'&&pts.length>1){
+    let j=pts.length-2
+    while(j>0&&Math.hypot(u-pts[j][0],v-pts[j][1])<10)j--
+    const t=Math.atan2(v-pts[j][1],u-pts[j][0])
+    for(let a of [t-.52,t+.52])segment(u,v,u-15*Math.cos(a),v-15*Math.sin(a),w,col)
+   }
+   if(m.points){[x,y]=pts[Math.floor(pts.length/2)];y-=22}
+   else{x=(x+u)/2;y=(y+v)/2-22}
+  }else if(k!=='文字'){if(sel)dot(x,y,19,'#baddff');dot(x,y,12,'white');dot(x,y,9,col);if(k==='地标'||k==='自身')dot(x,y,4,'white')}
   let text=(label||(!line(m)?k:''))+(m.uncertain?' ?':'')
   if(text){
    c.font='600 20px system-ui'
-   let w=c.measureText(text).width+16,tx=line(m)?x-w/2:x+15
-   if(!line(m)&&tx+w>800)tx=x-w-15
+   let w=c.measureText(text).width+16,tx=line(m)?x-w/2:k==='文字'?x:x+15
+   if(!line(m)&&k!=='文字'&&tx+w>800)tx=x-w-15
    tx=Math.max(1,Math.min(tx,799-w));let ty=Math.min(502,Math.max(18,y))
-   c.fillStyle='#ffffffef';c.fillRect(tx,ty-16,w,32);c.fillStyle=col;c.fillText(text,tx+8,ty+7)
+   c.fillStyle=sel?'#d8ebff':'#ffffffef';c.fillRect(tx,ty-16,w,32);c.fillStyle=col;c.fillText(text,tx+8,ty+7)
   }
   c.restore()
  }
- if(anchor){dot(anchor[0],anchor[1],11,'#205cdc');dot(anchor[0],anchor[1],5,'#fff')}
- if(!ms.length&&!drag&&!anchor&&zoom===1){c.textAlign='center';c.fillStyle='#6884a4';c.font='500 21px system-ui';c.fillText('点击起点和终点画墙，或拖动绘制',400,251);c.textAlign='start'}
+
 }
 function choose(k,m){
- anchor=null;mode=k;selected=m?.id;drag=null
+ mode=k;selected=m?.id;drag=null
  for(let [name,b] of Object.entries(tools)){b.classList.toggle('on',k===name);b.setAttribute('aria-pressed',k===name)}
  Array.from($('items').children).forEach((b,i)=>b.classList.toggle('active',!!m&&s.marks[i]?.id===m.id))
  $('label').value=m?.label||'';$('maybe').checked=!!m?.uncertain
+ $('label').hidden=k!=='文字'&&!m
+ $('label').placeholder=m?'备注（可选）':'输入文字，再点白纸'
+ $('size').hidden=k!=='画笔'
+ $('palette').hidden=!['画笔','文字'].includes(k)
+ $('maybe').parentElement.hidden=k==='橡皮'||(k==='选择'&&!m)
  $('apply').hidden=$('del').hidden=!m
- $('help').textContent=k==='选择'?'拖动中心移动，拖动端点改长度。修改名称后点更新。':line({kind:k})?'两次点击或拖动画'+k+' · Shift 正交 · Esc 取消 · 右键拖动平移':'输入名称，在画布上点击放置。选择工具可移动已有标记。'
+ $('help').textContent=k==='选择'?'按住笔迹或标记拖动，修改名称后点更新。':k==='橡皮'?'点击笔迹或标记整笔擦除，可撤销。':line({kind:k})?'按住鼠标自由绘制，松开保存 · Esc 取消 · 放大后右键平移':'在下方输入文字，再点击白纸放置。'
  canvas.style.cursor=k==='选择'?'default':'crosshair';draw()
 }
-for(let [i,k] of Object.keys(colors).entries()){
+for(let [i,k] of toolNames.entries()){
  let b=document.createElement('button');tools[k]=b
- b.textContent=['↖','━','⊢','⇢','▢','◆','●','◎'][i]+' '+k
- b.onclick=()=>choose(k);b.title=(i+1)+' · '+k;$('tools').append(b)
+ b.textContent=['✎','T','↖','◇'][i]+' '+k
+ b.onclick=()=>choose(k);b.title=((i+1)%10)+' · '+k;$('tools').append(b)
+}
+for(const [name,value] of Object.entries({黑:'#19212c',蓝:'#2563eb',绿:'#0b8870',红:'#cf472c'})){
+ const b=document.createElement('button')
+ b.style.background=value;b.title=name;b.setAttribute('aria-label',name+'色')
+ b.setAttribute('aria-pressed',value===color)
+ b.onclick=()=>{color=value;for(const el of $('palette').children)el.setAttribute('aria-pressed',el===b)}
+ $('palette').append(b)
 }
 function render(next){
- if(s?.id!==next.id){anchor=null;selected=null;zoom=1;ox=oy=0;$('fit').textContent='100%'}
+ if(s?.id!==next.id){selected=null;zoom=1;ox=oy=0;$('fit').textContent='100%'}
  if(s?.frame!==next.frame)$('eye').src='data:image/png;base64,'+next.rgb
  s=next
  let [scene,name]=s.task.split('　')
@@ -73,7 +92,7 @@ function render(next){
  $('msg').className=s.blocked&&s.status==='进行中'||!['进行中','成功'].includes(s.status)?'warn':''
  online=true;document.body.classList.remove('lost')
  const active=s.status==='进行中'
- locked=s.paused||!!s.cap&&!active
+ locked=!s.freehand||s.paused||!!s.cap&&!active
  document.body.classList.toggle('locked',locked)
  if(s.paused)$('msg').textContent='已暂停'
  $('guard').textContent=s.cap?'试跑 '+s.used+' / '+s.cap:'开启试跑'
@@ -82,7 +101,7 @@ function render(next){
  $('pause').disabled=!active
  $('pause').textContent=s.paused?'继续':'暂停'
  for(let b of $('pad').children)b.disabled=!active||locked
- for(let b of document.querySelectorAll('#edit button,#tools button'))b.disabled=locked
+ for(let b of document.querySelectorAll('#edit > button,#tools button,#palette button'))b.disabled=locked
  $('foot').textContent='Episode  /  '+s.id
  $('saved').textContent='已保存 · '+s.marks.length
  $('undo').disabled=locked||!s.undo;$('redo').disabled=locked||!s.redo;$('clear').disabled=locked||!!s.cap||!s.marks.length
@@ -90,9 +109,10 @@ function render(next){
  for(let a of s.events.filter(a=>a!=="start"&&a!=="reset")){let b=document.createElement('span');b.textContent=({turn_left:'↶',turn_right:'↷',move_forward:'↑',stop:'■',add:'＋',edit:'✎',delete:'×',clear:'清',undo:'↶',redo:'↷'})[a];$('trail').append(b)}
  const names={move_forward:'前进',turn_right:'右转',turn_left:'左转',stop:'停止',edit:'已更新标记',add:'已保存标记',delete:'已删除标记',undo:'已撤销',redo:'已重做',clear:'已清空'}
  say(!active?s.status:s.paused?'已暂停 · 点击继续恢复操作':s.cap&&s.used===0?'试跑中 · 导航和绘图共 40 次，停止也计入':(names[s.last]||'观察周围，随时记录空间线索'))
+ if(!s.freehand)say('请重启住宅服务以启用手绘')
  $('items').replaceChildren()
  for(let [i,m] of s.marks.entries()){
-  let b=document.createElement('button');b.style.color=colors[m.kind];b.textContent=(i+1)+' '+(m.label||m.kind)+(m.uncertain?' ?':'')
+  let b=document.createElement('button');b.style.color=m.color||colors[m.kind];b.textContent=(i+1)+' '+(m.label||m.kind)+(m.uncertain?' ?':'')
   b.disabled=locked;b.onclick=()=>{choose('选择',m);if(zoom>1)view(zoom,m.x,m.y)};$('items').append(b)
  }
  if(selected&&!current())choose('选择')
@@ -103,7 +123,7 @@ async function fetchLocal(url,options={}){
  try{return await fetch(url,{...options,signal:controller.signal})}finally{clearTimeout(timer)}
 }
 function lost(){
- online=false;queue=[];anchor=null;drag=null
+ online=false;queue=[];drag=null
  document.body.classList.add('lost')
  $('msg').textContent='连接中断'
  say('正在重连 · 如服务已关闭，请双击住宅启动文件')
@@ -125,7 +145,7 @@ async function sync(){
 }
 async function send(a,extra={}){
  if(!s||!online||locked&&!['reset','pause'].includes(a))return
- if(a==='pause'){drag=null;anchor=null;queue=[]}
+ if(a==='pause'){drag=null;queue=[]}
  if(drag)return
  if(busy){
   if(a==='pause'||a==='stop')queue=[a]
@@ -133,7 +153,7 @@ async function send(a,extra={}){
   else say('正在处理上一操作，请稍后再试')
   return
  }
- busy=true;anchor=null
+ busy=true
  if(['add','edit','delete'].includes(a))$('saved').textContent='保存中…'
  try{
   const r=await fetchLocal('/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a,rev:s.rev,...extra})})
@@ -145,7 +165,7 @@ async function send(a,extra={}){
   }
   render(await r.json())
   if(['undo','redo','reset'].includes(a))choose(mode)
-  if(a==='add')$('label').value=''
+  if(a==='add'&&mode===extra.mark.kind)$('label').value=''
   if(s.status!=='进行中'||s.paused)queue=[]
  }catch{lost()}
  finally{busy=false;if(queue.length)send(queue.shift())}
@@ -165,10 +185,10 @@ $('export').onclick=()=>{
 }
 $('png').onclick=()=>{
  if(!s)return
- const prev=[zoom,ox,oy,selected,anchor]
- zoom=1;ox=oy=0;selected=anchor=null;draw()
+ const prev=[zoom,ox,oy,selected]
+ zoom=1;ox=oy=0;selected=null;draw()
  const link=document.createElement('a');link.download=s.id+'.png';link.href=canvas.toDataURL();link.click()
- ;[zoom,ox,oy,selected,anchor]=prev;draw()
+ ;[zoom,ox,oy,selected]=prev;draw()
 }
 function view(z,x=ox+400/zoom,y=oy+260/zoom){
  zoom=Math.max(1,Math.min(3,z));ox=clamp(x-400/zoom,800-800/zoom);oy=clamp(y-260/zoom,520-520/zoom)
@@ -180,15 +200,26 @@ $('fit').onclick=()=>view(1)
 canvas.oncontextmenu=e=>e.preventDefault()
 const clamp=(v,max)=>Math.max(0,Math.min(max,v))
 function xy(e){
- const r=canvas.getBoundingClientRect(),step=$('snap').checked&&mode!=='选择'?20:1
- return [clamp(Math.round((ox+(e.clientX-r.left)*800/r.width/zoom)/step)*step,800),clamp(Math.round((oy+(e.clientY-r.top)*520/r.height/zoom)/step)*step,520)]
+ const r=canvas.getBoundingClientRect()
+ return [clamp(Math.round(ox+(e.clientX-r.left-canvas.clientLeft)*800/canvas.clientWidth/zoom),800),
+         clamp(Math.round(oy+(e.clientY-r.top-canvas.clientTop)*520/canvas.clientHeight/zoom),520)]
 }
 function hit(x,y){
- let best=21,item
- for(let m of s.marks){
-  let dx=(m.u??m.x)-m.x,dy=(m.v??m.y)-m.y,t=clamp(((x-m.x)*dx+(y-m.y)*dy)/(dx*dx+dy*dy||1),1)
-  let d=Math.hypot(x-m.x-t*dx,y-m.y-t*dy)
-  if(d<=best){best=d;item=m}
+ let best=Infinity,item
+ for(const m of s.marks){
+  if(m.kind==='文字'){
+   c.font='600 20px system-ui'
+   const w=c.measureText(m.label+(m.uncertain?' ?':'')).width+16
+   const left=clamp(m.x,799-w),top=clamp(m.y-16,486)
+   if(x>=left&&x<=left+w&&y>=top&&y<=top+32)return m
+  }
+  const pts=m.points||[[m.x,m.y],[m.u??m.x,m.v??m.y]]
+  for(let i=0;i<pts.length;i++){
+   const [a,b]=pts[i],[u,v]=pts[i+1]||pts[i],dx=u-a,dy=v-b
+   const t=clamp(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1),1)
+   const d=Math.hypot(x-a-t*dx,y-b-t*dy)
+   if(d<=best&&d<=9/zoom+(line(m)?(m.width||5)/2:10)){best=d;item=m}
+  }
  }
  return item
 }
@@ -199,42 +230,54 @@ canvas.onpointerdown=e=>{
  }
  if(locked||e.button!==0)return
  if(busy){say('请等待上一步完成后再绘制');return}
- let [x,y]=xy(e),m
+ const [x,y]=xy(e)
+ if(mode==='文字'&&!$('label').value.trim()){say('请先输入文字，再点击放置');$('label').focus();return}
+ if(mode==='橡皮'){const m=hit(x,y);if(m)send('delete',{id:m.id});return}
+ let m
  if(mode==='选择'){m=hit(x,y);choose(mode,m);if(!m)return}
- if(anchor)[x,y]=anchor
- const end=m&&line(m)?(Math.hypot(m.x-x,m.y-y)<15?'start':Math.hypot(m.u-x,m.v-y)<15?'end':null):null
- drag={x,y,m,end,p:e.pointerId};canvas.setPointerCapture(e.pointerId)
+ drag={x,y,m,p:e.pointerId,points:[[x,y]],width:Number($('width').value)}
+ canvas.setPointerCapture(e.pointerId)
+ if(!m&&line({kind:mode}))draw([...s.marks,preview(e)])
 }
 function preview(e){
- let [u,v]=xy(e),{x,y,m}=drag
+ const [u,v]=xy(e),{x,y,m,width}=drag
  if(m){
-  const step=$('snap').checked?20:1
-  let dx=Math.round((u-x)/step)*step,dy=Math.round((v-y)/step)*step
-  if(drag.end==='start')return {...m,x:clamp(m.x+dx,800),y:clamp(m.y+dy,520)}
-  if(drag.end==='end')return {...m,u:clamp(m.u+dx,800),v:clamp(m.v+dy,520)}
-  dx=Math.max(-Math.min(m.x,m.u??m.x),Math.min(800-Math.max(m.x,m.u??m.x),dx))
-  dy=Math.max(-Math.min(m.y,m.v??m.y),Math.min(520-Math.max(m.y,m.v??m.y),dy))
-  return {...m,x:m.x+dx,y:m.y+dy,...(line(m)?{u:m.u+dx,v:m.v+dy}:{})}
+  const pts=m.points||[[m.x,m.y],[m.u??m.x,m.v??m.y]]
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1])
+  const dx=Math.max(-Math.min(...xs),Math.min(800-Math.max(...xs),u-x))
+  const dy=Math.max(-Math.min(...ys),Math.min(520-Math.max(...ys),v-y))
+  return {...m,x:m.x+dx,y:m.y+dy,...(line(m)?{u:m.u+dx,v:m.v+dy}:{}),
+          ...(m.points?{points:pts.map(([a,b])=>[a+dx,b+dy])}:{})}
  }
- if(e.shiftKey){if(Math.abs(u-x)>Math.abs(v-y))v=y;else u=x}
- return {kind:mode,...fields(),...(line({kind:mode})?{x,y,u,v}:{x:u,y:v})}
+ if(!line({kind:mode}))return {kind:mode,...fields(),color,x:u,y:v}
+ let points=drag.points
+ for(const sample of [...(e.getCoalescedEvents?.()||[]),e]){
+  const p=sample===e?[u,v]:xy(sample),last=points[points.length-1]
+  if(p[0]===last[0]&&p[1]===last[1])continue
+  if(points.length>=4096){points=points.filter((_,i)=>i%2===0);drag.points=points}
+  points.push(p)
+ }
+ return {kind:mode,...fields(),x,y,u,v,points,width,color}
 }
+let pendingDraw=0
 canvas.onpointermove=e=>{
  if(!drag||drag.p!==e.pointerId)return
  if(drag.pan){
   view(zoom,drag.ox+(400-(e.clientX-drag.x)*800/canvas.clientWidth)/zoom,drag.oy+(260-(e.clientY-drag.y)*520/canvas.clientHeight)/zoom);return
  }
- let m=preview(e);draw(m.id?s.marks.map(n=>n.id===m.id?m:n):[...s.marks,m])
+ drag.preview=preview(e)
+ if(!pendingDraw)pendingDraw=requestAnimationFrame(()=>{
+  pendingDraw=0
+  const m=drag?.preview
+  if(m)draw(m.id?s.marks.map(n=>n.id===m.id?m:n):[...s.marks,m])
+ })
 }
 canvas.onpointerup=e=>{
  if(!drag||drag.p!==e.pointerId)return
  if(drag.pan){drag=null;return}
- let m=preview(e),old=drag.m;drag=null
- if(!old&&line(m)&&m.x===m.u&&m.y===m.v){
-  anchor=[m.x,m.y];say('起点已选 · 请点击终点');draw();return
- }
- anchor=null
- if(old&&m.x===old.x&&m.y===old.y&&m.u===old.u&&m.v===old.v||line(m)&&m.x===m.u&&m.y===m.v)return draw()
+ const m=preview(e),old=drag.m;drag=null
+ if(old&&m.x===old.x&&m.y===old.y)return draw()
+ draw(old?s.marks.map(n=>n.id===m.id?m:n):[...s.marks,m])
  send(old?'edit':'add',{id:m.id,mark:m})
 }
 canvas.onpointercancel=()=>{drag=null;draw()}
@@ -249,7 +292,7 @@ window.onkeydown=e=>{
  if(k===' '&&e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&!$('pad').contains(e.target))return
  let id={w:'go',a:'left',d:'right',' ':'stop'}[k]
  if(id){e.preventDefault();$(id).click()}
- if(+k>0&&+k<=8)choose(Object.keys(colors)[+k-1])
+ if(/^[1-4]$/.test(k))choose(toolNames[+k-1])
 }
 window.onblur=()=>{drag=null;queue=[];draw()}
-choose('墙');sync();setInterval(sync,800)
+choose('画笔');sync();setInterval(sync,800)

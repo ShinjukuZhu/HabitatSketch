@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")"
 export HS_NATIVE=1 HS_SCENE="$1"
 case "$1" in
-cad) port=8766;;
-apt) port=8767;;
-studio) port=8765;;
+cad) port=8776;;
+apt) port=8777;;
+studio) port=8775;;
 *) exit 2;;
 esac
 url="http://127.0.0.1:$port"
 ready(){
- curl --max-time 3 --noproxy '*' -fsS "$url/health" 2>/dev/null | grep -q "habitat-sketch-v3.*$1.*true"
+ curl --max-time 3 --noproxy '*' -fsS "$url/health" 2>/dev/null | grep -q "habitat-sketch-v4.*$1.*true"
 }
 if ready "$1"; then open "$url"; exit; fi
 echo "Habitat Sketch  ·  $url"

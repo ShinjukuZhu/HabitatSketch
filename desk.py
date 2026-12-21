@@ -9,13 +9,14 @@ port=int(os.environ.get('HS_PORT',port))
 host = f'127.0.0.1:{port}'
 runs = Path(os.getenv('HS_RUNS','runs'))
 runs.mkdir(exist_ok=True)
-memory = runs / (key + '-sketch.json')
+memory = runs / (key + '-paper.json')
+legacy = runs / (key + '-sketch.json')
 marks = json.loads(memory.read_text()) if memory.exists() else []
 past, future = [], []
-state = dict(scene=key, task=title, hint=hint, limit=100, marks=marks)
+state = dict(freehand=True,scene=key, task=title, hint=hint, limit=100, marks=marks)
 moves = ('turn_left','turn_right','move_forward')
-lines = ('墙','门','路径')
-types = lines + ('房间','地标','物体','自身')
+lines = ('墙','门','路径','画笔')
+types = lines + ('文字','房间','地标','物体','自身')
 def token():
     return uuid.uuid4().hex[:16]
 
@@ -48,13 +49,29 @@ def record(a):
 def checked(m):
     if not isinstance(m,dict) or m['kind'] not in types: raise ValueError
     k=m['kind']
+    stroke={}
+    if 'points' in m:
+        pts=m['points']
+        if k not in lines or not isinstance(pts,list) or not 1<=len(pts)<=4096: raise ValueError
+        for point in pts:
+            if not isinstance(point,list) or len(point)!=2: raise ValueError
+            if any(type(v)!=int or not 0<=v<=limit for v,limit in zip(point,(800,520))): raise ValueError
+        width=m.get('width',4)
+        if type(width)!=int or not 1<=width<=20: raise ValueError
+        stroke=dict(points=pts,width=width)
+        m=dict(m,x=pts[0][0],y=pts[0][1],u=pts[-1][0],v=pts[-1][1])
+    elif k=='画笔': raise ValueError
     coords={i:m[i] for i in ('x','y','u','v') if i in ('x','y') or k in lines}
     for i,n in coords.items():
         if type(n)!=int or not 0<=n<=(800 if i in 'xu' else 520): raise ValueError
-    if k in lines and (m['x'],m['y'])==(m['u'],m['v']): raise ValueError
+    if not stroke and k in lines and (m['x'],m['y'])==(m['u'],m['v']): raise ValueError
     label=m.get('label','')
     if not isinstance(label,str) or len(label)>24: raise ValueError
-    return dict(coords,kind=k,label=label.strip(),uncertain=m.get('uncertain') is True)
+    if k=='文字' and not label.strip(): raise ValueError
+    if 'color' in m:
+        if m['color'] not in ('#19212c','#2563eb','#0b8870','#cf472c'): raise ValueError
+        stroke['color']=m['color']
+    return dict(coords,**stroke,kind=k,label=label.strip(),uncertain=m.get('uncertain') is True)
 
 def edit(d):
     a=d['a']
@@ -134,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Host')!=host:return self.send_error(403)
         if self.path=='/state':return self.reply(state)
-        if self.path=='/health':return self.reply({'app':'habitat-sketch-v3','scene':key,'ready':bool(state.get('rgb'))})
+        if self.path=='/health':return self.reply({'app':'habitat-sketch-v4','scene':key,'ready':bool(state.get('rgb'))})
         if self.path=='/rev':return self.reply(state['rev'])
         if self.path=='/sketch.js':return self.reply(Path('sketch.js').read_bytes(),'text/javascript; charset=utf-8')
         if self.path=='/':return self.reply(Path('native.html').read_bytes(),'text/html; charset=utf-8')
@@ -143,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path!='/step' or self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host:return self.send_error(403)
         try:
             n=int(self.headers['Content-Length'])
-            if not 0<n<8192: raise ValueError
+            if not 0<n<131072: raise ValueError
             d=json.loads(self.rfile.read(n))
             if not isinstance(d,dict):raise ValueError
             if d.get('rev')!=state['rev']:return self.reply({'error':'refresh state'},code=409)
@@ -152,6 +169,12 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(state)
 try:
     with HTTPServer(('127.0.0.1',port),Handler) as server:
+        if not memory.exists() and legacy.exists():
+            marks=json.loads(legacy.read_text())
+            state['marks']=marks
+            tmp=memory.with_suffix('.tmp')
+            tmp.write_text(json.dumps(marks,ensure_ascii=False))
+            tmp.replace(memory)
         begin()
         record('start')
         server.serve_forever()

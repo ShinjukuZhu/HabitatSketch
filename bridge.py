@@ -1,7 +1,7 @@
 """Local action client. No external calls or model credentials."""
 import json, sys, urllib.request
 def request(scene='cad',action=None):
-    url='http://127.0.0.1:'+dict(cad='8766',apt='8767',studio='8765')[scene]
+    url='http://127.0.0.1:'+dict(cad='8776',apt='8777',studio='8775')[scene]
     data=json.dumps(action).encode() if action else None
     req=urllib.request.Request(url+('/step' if data else '/state'),data,
         {'Origin':url,'Content-Type':'application/json'})

@@ -1,7 +1,7 @@
 import sys,os,tempfile,subprocess,time,json,urllib.request,urllib.error,base64
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
-for key,port in [('cad',18766),('apt',18767)]:
+for key,port in [('cad',20766),('apt',20767)]:
     url=f'http://127.0.0.1:{port}'
     def call(d=None):
         r=urllib.request.Request(url+('/state' if d is None else '/step'),json.dumps(d).encode() if d else None,{'Origin':url})
@@ -25,6 +25,15 @@ for key,port in [('cad',18766),('apt',18767)]:
                     except OSError:time.sleep(.2)
                 else: raise TimeoutError
                 if not phase:
+                    pts=[[i%800,i%520] for i in range(2048)]+[[0,0]]
+                    act('add',mark=dict(kind='画笔',points=pts,width=4,color='#2563eb'))
+                    ink=s['marks'][-1]
+                    assert ink['points']==pts
+                    reject('add',mark=dict(kind='画笔',points=[[801,0]]))
+                    act('delete',id=ink['id'])
+                    act('undo')
+                    assert s['marks'][-1]==ink
+                    act('add',mark=dict(kind='文字',x=425,y=101,label='这里可能有门'))
                     act('guard')
                     reject('reset');reject('clear')
                     act('pause');reject('turn_right');act('pause')
@@ -42,6 +51,7 @@ for key,port in [('cad',18766),('apt',18767)]:
                     act('reset')
                     assert s['marks'][-1]['id']==uid
                 else:
+                    assert s['marks'][0]==ink and s['marks'][1]['kind']=='文字'
                     assert s['marks'][-1]['id']==uid and s['marks'][-1]['y']==34
                     act('guard')
                     rgb=s['rgb']
