@@ -30,3 +30,4 @@
 !/data/
 /data/*
 !/data/default.pbr_config.json
+!/SCENES.md
