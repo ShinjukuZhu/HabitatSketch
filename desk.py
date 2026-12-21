@@ -11,9 +11,17 @@ runs = Path(os.getenv('HS_RUNS','runs'))
 runs.mkdir(exist_ok=True)
 memory = runs / (key + '-paper.json')
 legacy = runs / (key + '-sketch.json')
-marks = json.loads(memory.read_text()) if memory.exists() else []
+source=memory if memory.exists() else legacy
+paper=json.loads(source.read_text()) if source.exists() else []
+if isinstance(paper,list):
+    marks=paper
+    ids=sorted({1}|{m.get('floor',1) for m in marks})
+    pages=[dict(id=n,name='草图' if len(ids)==1 else f'{n}F') for n in ids]
+else:
+    marks,pages=paper['marks'],paper['pages']
 past, future = [], []
-state = dict(freehand=True,scene=key, task=title, hint=hint, limit=100, marks=marks)
+WORLD_LIMIT = 10_000_000
+state = dict(pages=pages,worldLimit=WORLD_LIMIT,localErase=True,freehand=True,scene=key, task=title, hint=hint, limit=100, marks=marks)
 moves = ('turn_left','turn_right','move_forward')
 lines = ('墙','门','路径','画笔')
 types = lines + ('文字','房间','地标','物体','自身')
@@ -31,14 +39,14 @@ def begin():
     global start
     reset()
     start=time.monotonic()
-    state.update(id=time.strftime('%Y%m%d-%H%M%S')+'-'+token()[:6], steps=0,
-                 status='进行中',blocked=False,actions=[], cap=0,used=0,paused=False,events=[])
+    state.update(id=time.strftime('%Y%m%d-%H%M%S')+'-'+token()[:6], steps=0,drawings=0,
+                 status='进行中',blocked=False,actions=[],paused=False,events=[])
     frame(sim.get_sensor_observations())
 
 def record(a):
     state.update(rev=token(),seconds=round(time.monotonic()-start,3),
                  undo=bool(past),redo=bool(future),last=a)
-    if a!='guard' and a!='pause':
+    if a!='pause':
         state['events']=(state['events']+[a])[-10:]
     q=sim.get_agent(0).get_state().rotation
     row={k:v for k,v in state.items() if k not in ('rgb','actions')}
@@ -49,21 +57,23 @@ def record(a):
 def checked(m):
     if not isinstance(m,dict) or m['kind'] not in types: raise ValueError
     k=m['kind']
+    floor=m.get('floor',1)
+    if type(floor)!=int or floor not in {p['id'] for p in state['pages']}: raise ValueError
     stroke={}
     if 'points' in m:
         pts=m['points']
         if k not in lines or not isinstance(pts,list) or not 1<=len(pts)<=4096: raise ValueError
         for point in pts:
             if not isinstance(point,list) or len(point)!=2: raise ValueError
-            if any(type(v)!=int or not 0<=v<=limit for v,limit in zip(point,(800,520))): raise ValueError
+            if any(type(v)!=int or abs(v)>WORLD_LIMIT for v in point): raise ValueError
         width=m.get('width',4)
-        if type(width)!=int or not 1<=width<=20: raise ValueError
+        if type(width)!=int or not (1<=width<=20 or (k=="画笔" and width==48)): raise ValueError
         stroke=dict(points=pts,width=width)
         m=dict(m,x=pts[0][0],y=pts[0][1],u=pts[-1][0],v=pts[-1][1])
     elif k=='画笔': raise ValueError
     coords={i:m[i] for i in ('x','y','u','v') if i in ('x','y') or k in lines}
     for i,n in coords.items():
-        if type(n)!=int or not 0<=n<=(800 if i in 'xu' else 520): raise ValueError
+        if type(n)!=int or abs(n)>WORLD_LIMIT: raise ValueError
     if not stroke and k in lines and (m['x'],m['y'])==(m['u'],m['v']): raise ValueError
     label=m.get('label','')
     if not isinstance(label,str) or len(label)>24: raise ValueError
@@ -71,18 +81,43 @@ def checked(m):
     if 'color' in m:
         if m['color'] not in ('#19212c','#2563eb','#0b8870','#cf472c'): raise ValueError
         stroke['color']=m['color']
-    return dict(coords,**stroke,kind=k,label=label.strip(),uncertain=m.get('uncertain') is True)
+    return dict(coords,**stroke,floor=floor,kind=k,label=label.strip(),uncertain=m.get('uncertain') is True)
 
 def edit(d):
     a=d['a']
     old=state['marks']
     new=old.copy()
+    pages=state['pages']
+    snapshot=(old,pages)
     if a=='undo' or a=='redo':
         src,dst=(past,future) if a=='undo' else (future,past)
         if not src: raise ValueError
-        new=src[-1]
+        new,pages=src[-1]
+    elif a in ('page_add','page_rename'):
+        name=d.get('name')
+        if not isinstance(name,str) or not 1<=len(name.strip())<=40 or not name.isprintable(): raise ValueError
+        name=name.strip()
+        pid=d.get('id') if a=='page_rename' else max(p['id'] for p in pages)+1
+        if type(pid)!=int or any(p['name']==name and p['id']!=pid for p in pages): raise ValueError
+        if a=='page_add':
+            pages=pages+[dict(id=pid,name=name)]
+        else:
+            if not any(p['id']==pid for p in pages): raise ValueError
+            pages=[dict(id=pid,name=name) if p['id']==pid else p for p in pages]
+    elif a=='erase':
+        cuts=d['cuts']
+        if not isinstance(cuts,dict) or not cuts or not cuts.keys()<={m['id'] for m in old}: raise ValueError
+        new=[]
+        for m in old:
+            if m['id'] not in cuts:
+                new.append(m)
+                continue
+            fragments=cuts[m['id']]
+            if not isinstance(fragments,list) or m['kind'] not in lines: raise ValueError
+            for j,points in enumerate(fragments):
+                part=checked(dict(m,points=points,width=m.get('width',5),label=m['label'] if j==0 else ''))
+                new.append(dict(part,id=token() if j else m['id']))
     elif a=='add':
-        if len(old)>=400: raise ValueError
         new.append(dict(checked(d['mark']),id=token()))
     elif a in ('edit','delete'):
         i=next((i for i,m in enumerate(old) if m['id']==d['id']),None)
@@ -91,32 +126,31 @@ def edit(d):
         if a=='edit':
             if not isinstance(d['mark'],dict): raise ValueError
             new.insert(i,dict(checked({**item,**d['mark']}),id=item['id']))
-    elif a=='clear': new=[]
+    elif a=='clear':
+        floor=d.get('floor',1)
+        if type(floor)!=int or floor not in {p['id'] for p in state['pages']}: raise ValueError
+        new=[m for m in old if m.get('floor',1)!=floor]
     else: raise ValueError
     tmp=memory.with_suffix('.tmp')
-    tmp.write_text(json.dumps(new,ensure_ascii=False))
+    tmp.write_text(json.dumps(dict(pages=pages,marks=new),ensure_ascii=False))
     tmp.replace(memory)
     if a in ('undo','redo'):
-        dst.append(old)
+        dst.append(snapshot)
         src.pop()
     else:
-        past.append(old)
+        past.append(snapshot)
         del past[:-100]
         future.clear()
-    state['marks']=new
+    state.update(marks=new,pages=pages)
 
 def command(d):
     a=d['a']
-    if a=='guard':
-        if state['cap'] or state['status']!='进行中': raise ValueError
-        state.update(cap=40,used=0)
-    elif a=='pause':
+    if a=='pause':
         if state['status']!='进行中': raise ValueError
         state['paused']=not state['paused']
     elif a=='reset':
-        if state['cap'] and state['status']=='进行中' and not state['paused']: raise ValueError
         begin()
-    elif state['paused'] or (state['cap'] and (state['used']>=state['cap'] or state['status']!='进行中' or a=='clear')):
+    elif state['paused']:
         raise ValueError
     elif a in moves or a=='stop':
         if state['status']!='进行中': raise ValueError
@@ -128,13 +162,11 @@ def command(d):
             state['steps']+=1
             frame(obs)
             state['blocked']=bool(a=='move_forward' and math.dist(pos(),old)<.02)
-            if state['steps']>=100:state['status']='已达步数上限'
+            if state['steps']>=state['limit']:state['status']='已达步数上限'
         state['actions']=(state['actions']+[a])[-10:]
-    else: edit(d)
-    if state['cap'] and a not in ('guard','pause'):
-        state['used']+=1
-        if state['used']>=state['cap'] and state['status']=='进行中':
-            state['status']='试跑已达上限'
+    else:
+        edit(d)
+        state['drawings']+=1
     record(a)
 
 class Handler(BaseHTTPRequestHandler):
@@ -160,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path!='/step' or self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host:return self.send_error(403)
         try:
             n=int(self.headers['Content-Length'])
-            if not 0<n<131072: raise ValueError
+            if not 0<n<2097152: raise ValueError
             d=json.loads(self.rfile.read(n))
             if not isinstance(d,dict):raise ValueError
             if d.get('rev')!=state['rev']:return self.reply({'error':'refresh state'},code=409)

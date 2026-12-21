@@ -50,8 +50,6 @@ body{background:#f1f4f8}
 .board{position:relative;margin:auto}
 .zoom{display:flex;position:absolute;right:7px;bottom:7px;gap:0;border-radius:7px;box-shadow:0 1px 6px #20344a14}
 .zoom button{min-height:27px;font-size:12px;padding:4px 8px;border-radius:4px}
-#guard{background:#eaf1ff;color:#154ebf;border-color:#d5e3ff}
-#guard:disabled{opacity:1}
 #feedback{font-size:13px;color:#23599a;min-height:20px}
 #items{border-top:1px solid var(--line);padding-top:9px}
 #items:empty{display:none}
@@ -96,20 +94,46 @@ article{padding:9px}.top{gap:4px}h2{font-size:14px}
 #map{background:white;user-select:none;-webkit-user-select:none}
 .zoom{position:static;box-shadow:none;gap:2px;margin-left:auto}
 #edit .zoom button{min-height:27px;padding:4px 6px}
-#width{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px}
+#width,#rub{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px}
 #tools button{padding:5px 6px;white-space:nowrap}
 #tools{gap:3px}
 @media(min-width:700px) and (max-width:1140px),(max-width:540px){#tools{display:grid;grid-template-columns:repeat(4,1fr)}}
 @media(max-width:699px){#tools button{padding:5px 3px}.board{max-width:max(290px,calc((75vh - 303px)*1.538))}}
 #tools{display:flex;margin:0;gap:4px}
 .toolbar{justify-content:space-between;margin-bottom:8px;gap:5px}
-#palette{gap:5px}
-#palette button{border:3px solid white;box-shadow:0 0 0 1px #dce2eb;width:22px;height:22px;min-height:0;border-radius:50%;padding:0}
-#palette [aria-pressed=true]{box-shadow:0 0 0 2px #283952}
 #edit{min-height:35px}
 @media(max-width:1140px){#tools button{padding:5px;font-size:12px}#palette button{width:18px;height:18px}}
+/* Separate the two stroke gestures from object editing. */
+.toolbar{gap:6px;margin-bottom:9px}
+#tools{display:flex;gap:4px;flex-wrap:wrap}
+#tools button{min-height:32px;font-size:13px;padding:6px 8px;gap:5px}
+#tools .pen{color:#19212c;background:#fff;border-color:#d9e1eb}
+#tools .route{color:#205adb}
+#tools .pen.on{background:#eef2f6;box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor}
+#tools .route.on{background:#edf4ff}
+#tools svg{width:24px;height:16px}
+#tools .gesture{font-size:11px;font-weight:500;opacity:.86}
+.layer{gap:4px;font-size:12px;color:#34465b;cursor:pointer}
+.layer input{width:15px;height:15px;margin:0}
+#map{border:1px solid #ced9e5}
+#help{color:#506479}
+#items button.active{background:#eef4ff}
+@media(max-width:1180px){#tools button{padding:5px 6px;font-size:12px}#tools svg{width:19px}.toolbar{gap:4px}}
+@media(max-width:510px),(min-width:700px) and (max-width:980px){
+#tools{width:100%;justify-content:space-between}#tools button{padding:5px 4px;gap:3px}
+.layer{margin-left:auto}#tools svg{width:15px}
+}
+#pan[aria-pressed=true]{background:#174dba;color:white;border-color:#174dba}
+#pages{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+#tabs{display:flex;gap:4px;flex:1;min-width:110px;overflow:auto}
+#pages button{font-size:13px;white-space:nowrap;min-height:30px;padding:4px 9px;color:#405164}
+#tabs button{border-color:transparent;flex:none}
+#tabs button[aria-pressed=true],#pages #addPage{background:#eaf1ff;color:#154ebf;border-color:#cfddfb}
+#pageForm{display:flex;gap:5px;align-items:center;flex-wrap:wrap;width:100%}
+#pageName{flex:1;min-width:100px}
+#pageError{color:#b33836}
 </style>
-<header><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><b>Habitat Sketch</b><span id="scene"></span><div class="sp"></div><span id="msg" role="status">连接中</span><button id="guard" title="限制本回合最多 40 次导航和绘图操作">开启试跑</button><button id="pause">暂停</button><button id="reset">↻ 新回合</button></header>
+<header><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><b>Habitat Sketch</b><span id="scene"></span><div class="sp"></div><span id="msg" role="status">连接中</span><button id="pause">暂停</button><button id="reset">↻ 新回合</button></header>
 <main><div class="row task"><div><h1 id="title">加载任务…</h1><div class="sub" id="hint"></div></div><div><strong id="count"></strong><meter id="progress" max="100" value="0"></meter></div></div>
 <section><article><div class="row top"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/></svg>第一视角</h2><div class="sp"></div><small>RGB　640 × 360</small></div>
 <img id="eye" alt="Habitat 实时观察">
@@ -117,10 +141,12 @@ article{padding:9px}.top{gap:4px}h2{font-size:14px}
 <small>前进 0.25 m　·　转向 15°　·　到达后按停止</small>
 <hr><div class="row"><strong>近期动作</strong><div class="sp"></div><small id="action"></small></div><div id="trail"></div><div id="feedback" role="status"></div><div id="items"></div>
 </article>
-<article><div class="row top"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16L17 3l4 4-13 13-5 1zM14 6l4 4M12 21h10"/></svg>空间草图</h2><small id="saved"></small><div class="sp"></div><button id="undo">↶ 撤销</button><button id="redo">↷ 重做</button><button id="png">PNG</button><button id="export">JSON</button></div>
-<div class="row toolbar"><nav id="tools"></nav><nav id="palette" aria-label="墨色"></nav></div>
+<article><div class="row top"><h2><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16L17 3l4 4-13 13-5 1zM14 6l4 4M12 21h10"/></svg>空间草图</h2><small id="drawCount" title="本回合的绘图、编辑、擦除、撤销和重做次数，不限次数"></small><small id="saved"></small><div class="sp"></div><button id="undo">↶ 撤销</button><button id="redo">↷ 重做</button><button id="png" title="导出当前图页">PNG</button><button id="export" title="导出所有图页">JSON</button></div>
+<div id="pages" hidden><nav id="tabs" aria-label="图页"></nav><button id="renamePage">重命名</button><button id="addPage">＋ 新建图页</button>
+<form id="pageForm" hidden><input id="pageName" type="text" aria-label="图页名称" placeholder="图页名称" maxlength="40" required><button id="pageOK" type="submit">创建</button><button id="pageCancel" type="button">取消</button><small id="pageError" role="alert"></small></form></div>
+<div class="row toolbar"><nav id="tools"></nav><label class="layer"><input id="showRoute" type="checkbox" checked>显示轨迹</label></div>
 <div class="board"><canvas id="map" width="1600" height="1040" aria-label="BEV 草图画布"></canvas></div>
-<div class="row" id="edit"><input type="text" id="label" maxlength="24" placeholder="输入文字" aria-label="标记名称"><label><input type="checkbox" id="maybe">待确认</label><label id="size">粗细 <select id="width"><option value="2">细</option><option value="4" selected>中</option><option value="8">粗</option></select></label><button id="apply" hidden>更新</button><button id="del" hidden>删除</button><button id="clear">清空</button><div class="zoom"><button id="minus" aria-label="缩小">−</button><button id="fit" title="恢复全图">100%</button><button id="plus" aria-label="放大">＋</button></div></div>
+<div class="row" id="edit"><input type="text" id="label" maxlength="24" placeholder="输入文字" aria-label="标记名称"><label><input type="checkbox" id="maybe">待确认</label><label id="rubSize" hidden>橡皮大小 <select id="rub"><option value="5">小</option><option value="10" selected>中</option><option value="18">大</option></select></label><label id="size">粗细 <select id="width"><option value="2">细</option><option value="4" selected>中</option><option value="8">粗</option><option id="wide" value="48" hidden>色块</option></select></label><button id="apply" hidden>更新</button><button id="del" hidden>删除</button><button id="clear">清空本页</button><div class="zoom"><button id="pan" aria-pressed="false" title="任意倍率左键拖动一次，松手回到地形。Esc 取消">平移</button><button id="minus" aria-label="缩小">−</button><button id="fit" title="缩放至全部笔迹">全图 · 100%</button><button id="plus" aria-label="放大">＋</button></div></div>
 <div class="sub" id="help"></div></article></section>
 <footer><span id="foot"></span><div class="sp"></div>同一住宅跨回合保留草图 · 自由手绘 · 仅表示相对位置</footer></main>
 <script>
